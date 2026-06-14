@@ -84,6 +84,7 @@ const TeacherEntry = () => {
     } catch (err) {
       console.error('Error fetching records:', err);
       setRecords([]);
+      setMessage(err.userMessage || '❌ Failed to load faculty records. Please try again.');
     }
   };
 

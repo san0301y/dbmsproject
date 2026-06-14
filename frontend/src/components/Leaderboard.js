@@ -5,6 +5,7 @@ import './Leaderboard.css';
 const Leaderboard = () => {
   const [leaderboard, setLeaderboard] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     fetchLeaderboard();
@@ -12,10 +13,12 @@ const Leaderboard = () => {
 
   const fetchLeaderboard = async () => {
     try {
+      setError('');
       const response = await leaderboardAPI.get();
       setLeaderboard(response.data);
     } catch (err) {
       console.error('Error fetching leaderboard:', err);
+      setError(err.userMessage || err.response?.data?.error || 'Failed to load leaderboard data. Please check if the backend server is running.');
     } finally {
       setLoading(false);
     }
@@ -36,6 +39,16 @@ const Leaderboard = () => {
         <h2>🏆 Faculty Leaderboard</h2>
         <p>Top performing faculty based on IQAC evaluations</p>
       </div>
+
+      {error && (
+        <div className="error">
+          <h3>⚠️ Error</h3>
+          <p>{error}</p>
+          <button onClick={fetchLeaderboard} className="retry-btn">
+            🔄 Retry
+          </button>
+        </div>
+      )}
 
       <div className="leaderboard-container">
         <table className="leaderboard-table">
