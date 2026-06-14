@@ -18,14 +18,38 @@ const connection = mysql.createConnection({
   port: 3306
 });
 
+// Track database connection state
+let dbConnected = false;
+
 // Connect to MySQL
 connection.connect((err) => {
   if (err) {
     console.error('❌ MySQL Connection Failed:', err.message);
+    console.error('   The server will start but database queries will fail.');
   } else {
+    dbConnected = true;
     console.log('✅ Connected to MySQL database successfully!');
   }
 });
+
+// Handle connection loss
+connection.on('error', (err) => {
+  console.error('❌ MySQL connection error:', err.message);
+  if (err.code === 'PROTOCOL_CONNECTION_LOST') {
+    dbConnected = false;
+    console.error('   Database connection was lost. Restart the server to reconnect.');
+  }
+});
+
+// Middleware to check database connectivity before processing requests
+function requireDb(req, res, next) {
+  if (!dbConnected) {
+    return res.status(503).json({ 
+      error: 'Database connection is not available. Please try again later.' 
+    });
+  }
+  next();
+}
 
 // NAAC Criteria
 const naacCriteria = {
@@ -45,6 +69,12 @@ app.get('/api/test', (req, res) => {
     timestamp: new Date().toISOString()
   });
 });
+
+// Apply database check to all /api routes except test and diagnostics
+app.use('/api/faculty', requireDb);
+app.use('/api/iqac', requireDb);
+app.use('/api/leaderboard', requireDb);
+app.use('/api/charts', requireDb);
 
 // Get all faculty with record counts
 app.get('/api/faculty', (req, res) => {
@@ -605,12 +635,14 @@ app.get('/api/charts/performance', (req, res) => {
   
   connection.query(deptSql, (err, deptResults) => {
     if (err) {
-      return res.status(500).json({ error: 'Database error' });
+      console.error('Error fetching department performance:', err);
+      return res.status(500).json({ error: 'Database error fetching department data' });
     }
     
     connection.query(criteriaSql, (err, criteriaResults) => {
       if (err) {
-        return res.status(500).json({ error: 'Database error' });
+        console.error('Error fetching criteria distribution:', err);
+        return res.status(500).json({ error: 'Database error fetching criteria data' });
       }
       
       const pieData = criteriaResults.map(item => {
@@ -682,10 +714,26 @@ app.get('/api/diagnostics', (req, res) => {
   });
 });
 
+// Global error handler for unhandled errors in routes
+app.use((err, req, res, _next) => {
+  console.error('Unhandled server error:', err);
+  res.status(500).json({ 
+    error: 'An unexpected server error occurred. Please try again later.' 
+  });
+});
+
+// Handle unhandled promise rejections
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('Unhandled Promise Rejection:', reason);
+});
+
 // Start server
 app.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
   console.log(`📊 API: http://localhost:${PORT}/api`);
   console.log(`✅ Using iqac_record table for faculty data`);
   console.log(`✅ Faculty management endpoints are ready!`);
+  if (!dbConnected) {
+    console.warn('⚠️  Warning: Database is not connected. API calls requiring DB will return 503.');
+  }
 });

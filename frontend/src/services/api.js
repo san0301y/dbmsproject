@@ -10,6 +10,23 @@ const api = axios.create({
   timeout: 10000,
 });
 
+// Response interceptor for consistent error handling
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.code === 'ECONNABORTED') {
+      error.userMessage = 'Request timed out. Please check your connection and try again.';
+    } else if (!error.response) {
+      error.userMessage = 'Unable to reach the server. Please check if the backend is running on port 5000.';
+    } else if (error.response.status === 503) {
+      error.userMessage = error.response.data?.error || 'Service temporarily unavailable. Please try again later.';
+    } else if (error.response.status >= 500) {
+      error.userMessage = error.response.data?.error || 'A server error occurred. Please try again later.';
+    }
+    return Promise.reject(error);
+  }
+);
+
 // Faculty API calls
 // In your api.js - Add these to facultyAPI
 export const facultyAPI = {

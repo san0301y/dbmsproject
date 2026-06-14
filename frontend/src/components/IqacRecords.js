@@ -8,6 +8,7 @@ const IqacRecords = () => {
   const [selectedFaculty, setSelectedFaculty] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
   const [selectedTeacher, setSelectedTeacher] = useState(null);
   const [teacherDetails, setTeacherDetails] = useState(null);
   const [showTeacherModal, setShowTeacherModal] = useState(false);
@@ -44,23 +45,25 @@ const IqacRecords = () => {
 
   const fetchAllRecords = async () => {
     try {
+      setError('');
       const response = await iqacAPI.getAll();
       console.log('All IQAC records:', response.data);
       setRecords(response.data);
     } catch (err) {
       console.error('Error fetching all records:', err);
-      setError('Failed to load IQAC records.');
+      setError(err.userMessage || 'Failed to load IQAC records.');
     }
   };
 
   const fetchFacultyRecords = async (facultyId) => {
     try {
+      setError('');
       const response = await iqacAPI.getByFaculty(facultyId);
       console.log(`Faculty ${facultyId} records:`, response.data);
       setRecords(response.data);
     } catch (err) {
       console.error('Error fetching faculty records:', err);
-      setError('Failed to load faculty records.');
+      setError(err.userMessage || 'Failed to load faculty records.');
     }
   };
 
@@ -92,7 +95,7 @@ const IqacRecords = () => {
       setShowTeacherModal(true);
     } catch (err) {
       console.error('Error fetching teacher details:', err);
-      alert('Failed to load teacher details.');
+      setError(err.userMessage || 'Failed to load teacher details. Please try again.');
     }
   };
 
@@ -110,10 +113,10 @@ const IqacRecords = () => {
         fetchAllRecords();
       }
       
-      alert('Record deleted successfully!');
+      setMessage('✅ Record deleted successfully!');
     } catch (err) {
       console.error('Error deleting record:', err);
-      alert('Failed to delete record. Please try again.');
+      setError(err.userMessage || err.response?.data?.error || 'Failed to delete record. Please try again.');
     }
   };
 
@@ -149,6 +152,12 @@ const IqacRecords = () => {
         <h2>📊 IQAC Records Management</h2>
         <p>View and manage all faculty IQAC assessment records</p>
       </div>
+
+      {message && (
+        <div className={`message ${message.includes('✅') ? 'success' : 'error'}`}>
+          {message}
+        </div>
+      )}
 
       {error && (
         <div className="error">
