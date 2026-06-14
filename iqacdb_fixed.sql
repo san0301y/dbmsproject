@@ -41,7 +41,9 @@ CREATE TABLE `app_user` (
 
 LOCK TABLES `app_user` WRITE;
 /*!40000 ALTER TABLE `app_user` DISABLE KEYS */;
-INSERT INTO `app_user` VALUES (1,'admin','changemehash','admin',NULL);
+-- WARNING: Replace the placeholder hash below with a real bcrypt hash before use.
+-- Generate one with: node -e "require('bcrypt').hash('YourSecurePassword', 10).then(h => console.log(h))"
+INSERT INTO `app_user` VALUES (1,'admin','$2b$10$PLACEHOLDER_REPLACE_ME_WITH_REAL_BCRYPT_HASH','admin',NULL);
 /*!40000 ALTER TABLE `app_user` ENABLE KEYS */;
 UNLOCK TABLES;
 
