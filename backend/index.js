@@ -1,6 +1,10 @@
 const express = require('express');
 const mysql = require('mysql2');
 const cors = require('cors');
+const { validateFacultyFields, parseFacultyName } = require('./utils/validation');
+const { getOrCreateDepartment } = require('./utils/department');
+const { calculateScore } = require('./utils/scoring');
+const { buildIqacQuery, formatIqacResults } = require('./utils/iqacRecords');
 
 const app = express();
 const PORT = 5000;
@@ -81,56 +85,21 @@ app.post('/api/faculty', (req, res) => {
   
   console.log('Received faculty data:', req.body);
   
-  // Validation
-  if (!faculty_name || !dept_name || !email) {
-    return res.status(400).json({ 
-      error: 'Faculty name, department, and email are required fields' 
-    });
+  const validationError = validateFacultyFields(req.body);
+  if (validationError) {
+    return res.status(400).json({ error: validationError });
   }
 
-  // Email validation
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(email)) {
-    return res.status(400).json({ error: 'Please provide a valid email address' });
-  }
-
-  // Split faculty name into first and last name
-  const nameParts = faculty_name.split(' ');
-  const first_name = nameParts[0] || '';
-  const last_name = nameParts.slice(1).join(' ') || '';
-
-  // Generate employee ID
+  const { first_name, last_name } = parseFacultyName(faculty_name);
   const employee_id = 'EMP' + Date.now().toString().slice(-6);
 
-  // First, get or create department
-  const getDeptSql = 'SELECT id FROM department WHERE name = ? OR LOWER(name) = LOWER(?) LIMIT 1';
-  
-  connection.query(getDeptSql, [dept_name, dept_name], (err, deptResults) => {
+  getOrCreateDepartment(connection, dept_name, (err, departmentId) => {
     if (err) {
-      console.error('Error checking department:', err);
-      return res.status(500).json({ error: 'Database error while checking department' });
+      console.error('Error resolving department:', err);
+      return res.status(500).json({ error: 'Database error while resolving department' });
     }
     
-    let departmentId;
-    
-    if (deptResults.length > 0) {
-      // Department exists
-      departmentId = deptResults[0].id;
-      insertFaculty();
-    } else {
-      // Create new department
-      const insertDeptSql = 'INSERT INTO department (name) VALUES (?)';
-      connection.query(insertDeptSql, [dept_name], (err, deptInsertResult) => {
-        if (err) {
-          console.error('Error creating department:', err);
-          return res.status(500).json({ error: 'Failed to create department' });
-        }
-        departmentId = deptInsertResult.insertId;
-        insertFaculty();
-      });
-    }
-    
-    function insertFaculty() {
+    (function insertFaculty() {
       // Check if email already exists
       const checkEmailSql = 'SELECT id FROM faculty WHERE email = ?';
       connection.query(checkEmailSql, [email], (err, emailResults) => {
@@ -199,7 +168,7 @@ app.post('/api/faculty', (req, res) => {
           });
         });
       });
-    }
+    })();
   });
 });
 
@@ -270,52 +239,20 @@ app.put('/api/faculty/:id', (req, res) => {
   
   console.log('Updating faculty ID:', facultyId, 'with data:', req.body);
   
-  if (!faculty_name || !dept_name || !email) {
-    return res.status(400).json({ 
-      error: 'Faculty name, department, and email are required fields' 
-    });
+  const validationError = validateFacultyFields(req.body);
+  if (validationError) {
+    return res.status(400).json({ error: validationError });
   }
 
-  // Email validation
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(email)) {
-    return res.status(400).json({ error: 'Please provide a valid email address' });
-  }
+  const { first_name, last_name } = parseFacultyName(faculty_name);
 
-  // Split faculty name into first and last name
-  const nameParts = faculty_name.split(' ');
-  const first_name = nameParts[0] || '';
-  const last_name = nameParts.slice(1).join(' ') || '';
-
-  // First, get or create department
-  const getDeptSql = 'SELECT id FROM department WHERE name = ? OR LOWER(name) = LOWER(?) LIMIT 1';
-  
-  connection.query(getDeptSql, [dept_name, dept_name], (err, deptResults) => {
+  getOrCreateDepartment(connection, dept_name, (err, departmentId) => {
     if (err) {
-      console.error('Error checking department:', err);
-      return res.status(500).json({ error: 'Database error while checking department' });
+      console.error('Error resolving department:', err);
+      return res.status(500).json({ error: 'Database error while resolving department' });
     }
     
-    let departmentId;
-    
-    if (deptResults.length > 0) {
-      // Department exists
-      departmentId = deptResults[0].id;
-      updateFaculty();
-    } else {
-      // Create new department
-      const insertDeptSql = 'INSERT INTO department (name) VALUES (?)';
-      connection.query(insertDeptSql, [dept_name], (err, deptInsertResult) => {
-        if (err) {
-          console.error('Error creating department:', err);
-          return res.status(500).json({ error: 'Failed to create department' });
-        }
-        departmentId = deptInsertResult.insertId;
-        updateFaculty();
-      });
-    }
-    
-    function updateFaculty() {
+    (function updateFaculty() {
       // Check if email already exists for other faculty
       const checkEmailSql = 'SELECT id FROM faculty WHERE email = ? AND id != ?';
       connection.query(checkEmailSql, [email, facultyId], (err, emailResults) => {
@@ -359,7 +296,7 @@ app.put('/api/faculty/:id', (req, res) => {
           });
         });
       });
-    }
+    })();
   });
 });
 
@@ -370,43 +307,15 @@ app.get('/api/criteria', (req, res) => {
 
 // Get all IQAC records from iqac_record table
 app.get('/api/iqac', (req, res) => {
-  const sql = `
-    SELECT 
-      ir.id as record_id,
-      ir.faculty_id,
-      CONCAT(f.first_name, ' ', COALESCE(f.last_name, '')) as faculty_name,
-      ir.criteria_id,
-      ir.sub_criteria,
-      ir.period,
-      ir.value as score,
-      COALESCE(ir.evaluator_name, 'Self-Assessment') as evaluator_name,
-      ir.recorded_at as evaluation_date,
-      ir.comments,
-      COALESCE(d.name, 'Unknown Department') as department,
-      ir.evidence_doc as evidence
-    FROM iqac_record ir 
-    LEFT JOIN faculty f ON ir.faculty_id = f.id 
-    LEFT JOIN department d ON f.department_id = d.id
-    ORDER BY ir.id DESC
-  `;
+  const { sql, params } = buildIqacQuery();
   
-  connection.query(sql, (err, results) => {
+  connection.query(sql, params, (err, results) => {
     if (err) {
       console.error('Error fetching IQAC records:', err);
       return res.status(500).json({ error: 'Database error' });
     }
     
-    const formattedResults = results.map(record => {
-      const criteria = naacCriteria[record.criteria_id] || { name: 'Unknown', code: 'N/A' };
-      const scoreOutOf10 = Math.round((record.score / 100) * 10);
-      return {
-        ...record,
-        criteria_name: criteria.name,
-        criteria_code: criteria.code,
-        score_out_of_10: scoreOutOf10
-      };
-    });
-    
+    const formattedResults = formatIqacResults(results, naacCriteria);
     console.log(`✅ Sent ${formattedResults.length} IQAC records from iqac_record table`);
     res.json(formattedResults);
   });
@@ -414,65 +323,17 @@ app.get('/api/iqac', (req, res) => {
 
 // Get IQAC records by faculty ID from iqac_record table
 app.get('/api/iqac/faculty/:facultyId', (req, res) => {
-  const facultyId = req.params.facultyId;
-  const sql = `
-    SELECT 
-      ir.id as record_id,
-      ir.faculty_id,
-      CONCAT(f.first_name, ' ', COALESCE(f.last_name, '')) as faculty_name,
-      ir.criteria_id,
-      ir.sub_criteria,
-      ir.period,
-      ir.value as score,
-      COALESCE(ir.evaluator_name, 'Self-Assessment') as evaluator_name,
-      ir.recorded_at as evaluation_date,
-      ir.comments,
-      COALESCE(d.name, 'Unknown Department') as department,
-      ir.evidence_doc as evidence
-    FROM iqac_record ir 
-    LEFT JOIN faculty f ON ir.faculty_id = f.id 
-    LEFT JOIN department d ON f.department_id = d.id
-    WHERE ir.faculty_id = ?
-    ORDER BY ir.id DESC
-  `;
+  const { sql, params } = buildIqacQuery(req.params.facultyId);
   
-  connection.query(sql, [facultyId], (err, results) => {
+  connection.query(sql, params, (err, results) => {
     if (err) {
       console.error('Error fetching faculty records:', err);
       return res.status(500).json({ error: 'Database error' });
     }
     
-    const formattedResults = results.map(record => {
-      const criteria = naacCriteria[record.criteria_id] || { name: 'Unknown', code: 'N/A' };
-      const scoreOutOf10 = Math.round((record.score / 100) * 10);
-      return {
-        ...record,
-        criteria_name: criteria.name,
-        criteria_code: criteria.code,
-        score_out_of_10: scoreOutOf10
-      };
-    });
-    
-    res.json(formattedResults);
+    res.json(formatIqacResults(results, naacCriteria));
   });
 });
-
-// Calculate automatic score
-function calculateScore(evidence, comments) {
-  let score = 70; // Base score
-  
-  const text = (evidence + ' ' + comments).toLowerCase();
-
-  if (text.includes('published') || text.includes('journal')) score += 15;
-  if (text.includes('conference') || text.includes('seminar')) score += 10;
-  if (text.includes('award') || text.includes('recognition')) score += 20;
-  if (text.includes('innovation') || text.includes('new')) score += 15;
-  if (text.includes('student') && text.includes('feedback')) score += 10;
-  if (text.includes('international')) score += 10;
-  if (text.includes('patent')) score += 25;
-
-  return Math.min(score, 100);
-}
 
 // Add new IQAC record to iqac_record table
 app.post('/api/iqac', (req, res) => {
