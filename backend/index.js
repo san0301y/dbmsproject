@@ -1,21 +1,48 @@
 const express = require('express');
 const mysql = require('mysql2');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+require('dotenv').config();
 
 const app = express();
-const PORT = 5000;
+const PORT = process.env.PORT || 5000;
 
-// Middleware
-app.use(cors());
-app.use(express.json());
+// Security headers
+app.use(helmet());
+
+// Rate limiting
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use(limiter);
+
+// CORS — restrict to known origins
+const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000').split(',');
+app.use(cors({
+  origin: function (origin, callback) {
+    if (!origin || allowedOrigins.indexOf(origin) !== -1) {
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  credentials: true,
+}));
+
+app.use(express.json({ limit: '1mb' }));
 
 // Database connection
 const connection = mysql.createConnection({
-  host: 'localhost',
-  user: 'root',
-  password: '',
-  database: 'iqacdb',
-  port: 3306
+  host: process.env.DB_HOST || 'localhost',
+  user: process.env.DB_USER || 'root',
+  password: process.env.DB_PASSWORD || '',
+  database: process.env.DB_NAME || 'iqacdb',
+  port: parseInt(process.env.DB_PORT, 10) || 3306
 });
 
 // Connect to MySQL
@@ -79,13 +106,20 @@ app.get('/api/faculty', (req, res) => {
 app.post('/api/faculty', (req, res) => {
   const { faculty_name, dept_name, email, phone, hire_date } = req.body;
   
-  console.log('Received faculty data:', req.body);
+  console.log('Received faculty data for:', req.body.email);
   
   // Validation
   if (!faculty_name || !dept_name || !email) {
     return res.status(400).json({ 
       error: 'Faculty name, department, and email are required fields' 
     });
+  }
+
+  if (typeof faculty_name !== 'string' || faculty_name.length > 100 ||
+      typeof dept_name !== 'string' || dept_name.length > 100 ||
+      typeof email !== 'string' || email.length > 100 ||
+      (phone && (typeof phone !== 'string' || phone.length > 20))) {
+    return res.status(400).json({ error: 'Input exceeds allowed length' });
   }
 
   // Email validation
@@ -268,12 +302,19 @@ app.put('/api/faculty/:id', (req, res) => {
   const facultyId = req.params.id;
   const { faculty_name, dept_name, email, phone, hire_date } = req.body;
   
-  console.log('Updating faculty ID:', facultyId, 'with data:', req.body);
+  console.log('Updating faculty ID:', facultyId);
   
   if (!faculty_name || !dept_name || !email) {
     return res.status(400).json({ 
       error: 'Faculty name, department, and email are required fields' 
     });
+  }
+
+  if (typeof faculty_name !== 'string' || faculty_name.length > 100 ||
+      typeof dept_name !== 'string' || dept_name.length > 100 ||
+      typeof email !== 'string' || email.length > 100 ||
+      (phone && (typeof phone !== 'string' || phone.length > 20))) {
+    return res.status(400).json({ error: 'Input exceeds allowed length' });
   }
 
   // Email validation
@@ -478,10 +519,17 @@ function calculateScore(evidence, comments) {
 app.post('/api/iqac', (req, res) => {
   const { faculty_id, criteria_id, sub_criteria, period, evidence, comments } = req.body;
   
-  console.log('Received data for iqac_record:', req.body);
+  console.log('Received IQAC record submission for faculty_id:', req.body.faculty_id);
   
   if (!faculty_id || !criteria_id || !sub_criteria) {
     return res.status(400).json({ error: 'Missing required fields' });
+  }
+
+  if ((sub_criteria && (typeof sub_criteria !== 'string' || sub_criteria.length > 200)) ||
+      (evidence && (typeof evidence !== 'string' || evidence.length > 5000)) ||
+      (comments && (typeof comments !== 'string' || comments.length > 2000)) ||
+      (period && (typeof period !== 'string' || period.length > 20))) {
+    return res.status(400).json({ error: 'Input exceeds allowed length' });
   }
   
   // Calculate score automatically
@@ -508,7 +556,7 @@ app.post('/api/iqac', (req, res) => {
   ], (err, results) => {
     if (err) {
       console.error('Error adding record to iqac_record:', err);
-      return res.status(500).json({ error: 'Database error: ' + err.message });
+      return res.status(500).json({ error: 'Failed to add IQAC record' });
     }
     
     res.json({ 
@@ -652,35 +700,35 @@ app.get('/api/faculty/stats', (req, res) => {
   });
 });
 
-// Database diagnostics endpoint
-app.get('/api/diagnostics', (req, res) => {
-  const queries = {
-    iqac_indicator: "SELECT COUNT(*) as count FROM iqac_indicator",
-    iqac_record: "SELECT COUNT(*) as count FROM iqac_record",
-    faculty: "SELECT COUNT(*) as count FROM faculty",
-    faculty_with_records: "SELECT COUNT(DISTINCT faculty_id) as count FROM iqac_record"
-  };
-  
-  const results = {};
-  let completed = 0;
-  
-  // Check each table
-  Object.keys(queries).forEach(table => {
-    connection.query(queries[table], (err, result) => {
-      if (err) {
-        results[table] = { error: err.message };
-      } else {
-        results[table] = { count: result[0].count };
-      }
-      
-      completed++;
-      // When all queries are done, send response
-      if (completed === Object.keys(queries).length) {
-        res.json(results);
-      }
+// Database diagnostics endpoint — restricted to non-production environments
+if (process.env.NODE_ENV !== 'production') {
+  app.get('/api/diagnostics', (req, res) => {
+    const queries = {
+      iqac_indicator: "SELECT COUNT(*) as count FROM iqac_indicator",
+      iqac_record: "SELECT COUNT(*) as count FROM iqac_record",
+      faculty: "SELECT COUNT(*) as count FROM faculty",
+      faculty_with_records: "SELECT COUNT(DISTINCT faculty_id) as count FROM iqac_record"
+    };
+    
+    const results = {};
+    let completed = 0;
+    
+    Object.keys(queries).forEach(table => {
+      connection.query(queries[table], (err, result) => {
+        if (err) {
+          results[table] = { error: 'query failed' };
+        } else {
+          results[table] = { count: result[0].count };
+        }
+        
+        completed++;
+        if (completed === Object.keys(queries).length) {
+          res.json(results);
+        }
+      });
     });
   });
-});
+}
 
 // Start server
 app.listen(PORT, () => {
