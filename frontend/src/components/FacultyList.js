@@ -1,5 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { facultyAPI } from '../services/api';
+import LoadingSpinner from './common/LoadingSpinner';
+import ErrorMessage from './common/ErrorMessage';
+import StatusMessage from './common/StatusMessage';
+import { isValidEmail } from '../utils/validation';
 import './FacultyList.css';
 
 const FacultyList = ({ onViewTeacherDetails }) => {
@@ -50,8 +54,7 @@ const FacultyList = ({ onViewTeacherDetails }) => {
       return;
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(formData.email)) {
+    if (!isValidEmail(formData.email)) {
       setMessage('❌ Please enter a valid email address');
       return;
     }
@@ -133,12 +136,7 @@ const FacultyList = ({ onViewTeacherDetails }) => {
   };
 
   if (loading && faculty.length === 0) {
-    return (
-      <div className="loading">
-        <div className="spinner"></div>
-        <p>Loading faculty data...</p>
-      </div>
-    );
+    return <LoadingSpinner message="Loading faculty data..." />;
   }
 
   return (
@@ -160,20 +158,10 @@ const FacultyList = ({ onViewTeacherDetails }) => {
         </div>
       </div>
 
-      {message && (
-        <div className={`message ${message.includes('✅') ? 'success' : 'error'}`}>
-          {message}
-        </div>
-      )}
+      <StatusMessage message={message} />
 
       {error && (
-        <div className="error">
-          <h3>⚠️ Connection Error</h3>
-          <p>{error}</p>
-          <button onClick={fetchFaculty} className="retry-btn">
-            🔄 Retry
-          </button>
-        </div>
+        <ErrorMessage title="⚠️ Connection Error" message={error} onRetry={fetchFaculty} />
       )}
 
       {/* Add Faculty Form */}

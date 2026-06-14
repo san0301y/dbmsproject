@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { iqacAPI, facultyAPI, facultySummaryAPI } from '../services/api';
+import LoadingSpinner from './common/LoadingSpinner';
+import ErrorMessage from './common/ErrorMessage';
+import { getScoreBadgeClass } from '../utils/scoring';
 import './IqacRecords.css';
 
 const IqacRecords = () => {
@@ -128,19 +131,8 @@ const IqacRecords = () => {
     setSelectedTeacher(null);
   };
 
-  const getScoreBadgeClass = (scoreOutOf10) => {
-    if (scoreOutOf10 >= 8) return 'score-high';
-    if (scoreOutOf10 >= 6) return 'score-medium';
-    return 'score-low';
-  };
-
   if (loading) {
-    return (
-      <div className="loading">
-        <div className="spinner"></div>
-        <p>Loading IQAC records...</p>
-      </div>
-    );
+    return <LoadingSpinner message="Loading IQAC records..." />;
   }
 
   return (
@@ -151,13 +143,7 @@ const IqacRecords = () => {
       </div>
 
       {error && (
-        <div className="error">
-          <h3>⚠️ Error</h3>
-          <p>{error}</p>
-          <button onClick={fetchData} className="retry-btn">
-            🔄 Retry
-          </button>
-        </div>
+        <ErrorMessage title="⚠️ Error" message={error} onRetry={fetchData} />
       )}
 
       {/* Filters Section */}

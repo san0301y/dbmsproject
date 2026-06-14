@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { iqacAPI, facultyAPI, criteriaAPI } from '../services/api';
+import StatusMessage from './common/StatusMessage';
+import { calculateScore as calcScore, getScoreBadgeClass } from '../utils/scoring';
 import './TeacherEntry.css';
 
 const TeacherEntry = () => {
@@ -33,7 +35,7 @@ const TeacherEntry = () => {
   }, [selectedFaculty, dataVersion]);
 
   useEffect(() => {
-    calculateScore();
+    updateScore();
   }, [formData.evidence, formData.comments]);
 
   const fetchFaculty = async () => {
@@ -87,48 +89,9 @@ const TeacherEntry = () => {
     }
   };
 
-  const calculateScore = () => {
-    if (!formData.evidence.trim() && !formData.comments.trim()) {
-      setCalculatedScore(0);
-      setScoreBreakdown([]);
-      return;
-    }
-
-    let score = 70;
-    const text = (formData.evidence + ' ' + formData.comments).toLowerCase();
-    const breakdown = [];
-
-    const scoringRules = [
-      { keyword: ['published', 'journal'], points: 15, description: 'Publication in journal' },
-      { keyword: ['conference', 'seminar'], points: 10, description: 'Conference/Seminar participation' },
-      { keyword: ['award', 'recognition'], points: 20, description: 'Award/Recognition received' },
-      { keyword: ['innovation', 'new'], points: 15, description: 'Innovation/New initiative' },
-      { keyword: ['student', 'feedback'], points: 10, description: 'Student feedback/engagement' },
-      { keyword: ['international'], points: 10, description: 'International exposure' },
-      { keyword: ['patent'], points: 25, description: 'Patent filed/granted' },
-      { keyword: ['workshop', 'training'], points: 8, description: 'Workshop/Training conducted' },
-      { keyword: ['book', 'chapter'], points: 12, description: 'Book/Chapter published' },
-      { keyword: ['grant', 'funding'], points: 18, description: 'Grant/Funding received' },
-      { keyword: ['community', 'service'], points: 7, description: 'Community service' },
-      { keyword: ['research'], points: 12, description: 'Research activity' },
-      { keyword: ['project'], points: 10, description: 'Project completed' },
-      { keyword: ['mentor', 'guidance'], points: 8, description: 'Student mentorship' }
-    ];
-
-    scoringRules.forEach(rule => {
-      const hasKeyword = rule.keyword.some(keyword => text.includes(keyword));
-      if (hasKeyword) {
-        score += rule.points;
-        breakdown.push({
-          description: rule.description,
-          points: `+${rule.points}`,
-          achieved: true
-        });
-      }
-    });
-
-    const finalScore = Math.min(score, 100);
-    setCalculatedScore(finalScore);
+  const updateScore = () => {
+    const { score, breakdown } = calcScore(formData.evidence, formData.comments);
+    setCalculatedScore(score);
     setScoreBreakdown(breakdown);
   };
 
@@ -227,11 +190,8 @@ const TeacherEntry = () => {
     return facultyMember ? facultyMember.faculty_name : 'Unknown Faculty';
   };
 
-  const getScoreBadgeClass = (score) => {
-    const scoreOutOf10 = Math.round(score / 10);
-    if (scoreOutOf10 >= 8) return 'score-high';
-    if (scoreOutOf10 >= 6) return 'score-medium';
-    return 'score-low';
+  const getScoreBadgeClassFromPercent = (score) => {
+    return getScoreBadgeClass(Math.round(score / 10));
   };
 
   return (
@@ -252,11 +212,7 @@ const TeacherEntry = () => {
         </button>
       </div>
 
-      {message && (
-        <div className={`message ${message.includes('✅') ? 'success' : 'error'}`}>
-          {message}
-        </div>
-      )}
+      <StatusMessage message={message} />
 
       <div className="entry-form">
         <h3>📝 Add New Activity Record</h3>
@@ -356,7 +312,7 @@ const TeacherEntry = () => {
           <div className="score-preview">
             <div className="score-header">
               <strong>🎯 Auto-Calculated Score: </strong>
-              <span className={`score-badge ${getScoreBadgeClass(calculatedScore)}`}>
+              <span className={`score-badge ${getScoreBadgeClassFromPercent(calculatedScore)}`}>
                 {calculatedScore}% ({Math.round(calculatedScore/10)}/10)
               </span>
             </div>
@@ -426,7 +382,7 @@ const TeacherEntry = () => {
                   <div className="record-details">
                     <p><strong>Activity:</strong> {record.sub_criteria}</p>
                     <p><strong>Score:</strong> 
-                      <span className={`score-badge ${getScoreBadgeClass(record.score || record.calculated_score)}`}>
+                      <span className={`score-badge ${getScoreBadgeClassFromPercent(record.score || record.calculated_score)}`}>
                         {record.score_out_of_10 || Math.round((record.score || record.calculated_score) / 10)}/10 
                         ({record.score || record.calculated_score}%)
                       </span>

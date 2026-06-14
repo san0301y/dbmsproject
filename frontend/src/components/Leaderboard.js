@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { leaderboardAPI } from '../services/api';
+import LoadingSpinner from './common/LoadingSpinner';
 import './Leaderboard.css';
 
 const Leaderboard = () => {
@@ -22,12 +23,7 @@ const Leaderboard = () => {
   };
 
   if (loading) {
-    return (
-      <div className="loading">
-        <div className="spinner"></div>
-        <p>Loading leaderboard...</p>
-      </div>
-    );
+    return <LoadingSpinner message="Loading leaderboard..." />;
   }
 
   return (
